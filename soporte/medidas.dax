@@ -1,0 +1,110 @@
+// ---------- Medidas base ----------
+Ventas Netas = SUM ( FactVentas[VentaNeta] )
+Venta Bruta = SUM ( FactVentas[VentaBruta] )
+Descuento Total = SUM ( FactVentas[Descuento] )
+Costo de Venta = SUM ( FactVentas[CostoVenta] )
+Utilidad Bruta = [Ventas Netas] - [Costo de Venta]
+Margen Bruto % = DIVIDE ( [Utilidad Bruta], [Ventas Netas] )
+Descuento % = DIVIDE ( [Descuento Total], [Venta Bruta] )
+Tickets = DISTINCTCOUNT ( FactVentas[TicketID] )
+Ticket Promedio = DIVIDE ( [Ventas Netas], [Tickets] )
+Unidades = SUM ( FactVentas[Cantidad] )
+Participacion % = DIVIDE ( [Ventas Netas], CALCULATE ( [Ventas Netas], ALL ( DimCanal ) ) )
+
+// ---------- Comparación con el mismo periodo del año anterior ----------
+Ultima Fecha Venta = CALCULATE ( MAX ( FactVentas[Fecha] ), ALL ( FactVentas ) )
+
+Ventas AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Ventas Netas], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+
+Utilidad AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Utilidad Bruta], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+
+Margen AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Margen Bruto %], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+
+Descuento AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Descuento %], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+
+Tickets AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Tickets], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+
+Var Ventas % = DIVIDE ( [Ventas Netas] - [Ventas AA], [Ventas AA] )
+Var Utilidad % = DIVIDE ( [Utilidad Bruta] - [Utilidad AA], [Utilidad AA] )
+Var Tickets % = DIVIDE ( [Tickets] - [Tickets AA], [Tickets AA] )
+Var Margen pp = IF ( NOT ISBLANK ( [Margen AA] ), ( [Margen Bruto %] - [Margen AA] ) * 100 )
+Var Descuento pp = IF ( NOT ISBLANK ( [Descuento AA] ), ( [Descuento %] - [Descuento AA] ) * 100 )
+Ticket Promedio AA = DIVIDE ( [Ventas AA], [Tickets AA] )
+Var Ticket Promedio % = DIVIDE ( [Ticket Promedio] - [Ticket Promedio AA], [Ticket Promedio AA] )
+
+// ---------- Metas y semáforos (formato condicional > valor del campo) ----------
+Meta Margen = 0.30
+Meta Descuento = 0.06
+
+Color Margen =
+SWITCH ( TRUE (),
+    ISBLANK ( [Margen Bruto %] ), BLANK (),
+    [Margen Bruto %] >= 0.30, "#2E8B57",
+    [Margen Bruto %] >= 0.25, "#E07B39",
+    "#C0392B" )
+
+Color Descuento =
+SWITCH ( TRUE (),
+    ISBLANK ( [Descuento %] ), BLANK (),
+    [Descuento %] <= 0.06, "#2E8B57",
+    [Descuento %] <= 0.08, "#E07B39",
+    "#C0392B" )
+
+Color Variacion = IF ( [Var Ventas %] >= 0, "#2E8B57", "#C0392B" )
+
+// ---------- Pronóstico estacional ajustado ----------
+Factor Crecimiento =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR Ult12 = CALCULATE ( [Ventas Netas], DATESINPERIOD ( DimFecha[Fecha], UltimaFecha, -12, MONTH ) )
+VAR Prev12 = CALCULATE ( [Ventas Netas], DATESINPERIOD ( DimFecha[Fecha], EDATE ( UltimaFecha, -12 ), -12, MONTH ) )
+RETURN DIVIDE ( Ult12, Prev12 )
+
+Pronostico Ventas =
+VAR UltimaFecha = [Ultima Fecha Venta]
+RETURN
+SWITCH ( TRUE (),
+    MIN ( DimFecha[Fecha] ) > UltimaFecha,
+        CALCULATE ( [Ventas Netas], SAMEPERIODLASTYEAR ( DimFecha[Fecha] ) ) * [Factor Crecimiento],
+    MAX ( DimFecha[Fecha] ) = EOMONTH ( UltimaFecha, 0 ), [Ventas Netas] )
+
+Pronostico Limite Inferior = IF ( NOT ISBLANK ( [Pronostico Ventas] ), [Pronostico Ventas] - 1.28 * 2872.62 )
+Pronostico Limite Superior = IF ( NOT ISBLANK ( [Pronostico Ventas] ), [Pronostico Ventas] + 1.28 * 2872.62 )
+
+// ---------- Calidad de datos ----------
+Filas Cargadas = COUNTROWS ( FactVentas )
+Filas Excluidas = COUNTROWS ( Auditoria_Errores )
+Filas Leidas = [Filas Cargadas] + [Filas Excluidas]
+Tasa Aceptacion = DIVIDE ( [Filas Cargadas], [Filas Leidas] )
+
+// ---------- Textos dinámicos ----------
+Titulo Actualizacion = "Datos al " & FORMAT ( [Ultima Fecha Venta], "dd/mm/yyyy" ) & "  ·  Caso simulado"
+
+// ---------- Medidas de apoyo del dashboard ----------
+Color Var Utilidad = IF ( [Var Utilidad %] >= 0, "#2E8B57", "#C0392B" )
+Color Var Margen = IF ( [Var Margen pp] >= 0, "#2E8B57", "#C0392B" )
+Color Var Descuento = IF ( [Var Descuento pp] <= 0, "#2E8B57", "#C0392B" )
+Color Var Tickets = IF ( [Var Tickets %] >= 0, "#2E8B57", "#C0392B" )
+Color Var Ticket Promedio = IF ( [Var Ticket Promedio %] >= 0, "#2E8B57", "#C0392B" )
+
+Participacion AA =
+VAR UltimaFecha = [Ultima Fecha Venta]
+VAR FechasConDatos = FILTER ( VALUES ( DimFecha[Fecha] ), DimFecha[Fecha] <= UltimaFecha )
+RETURN CALCULATE ( [Participacion %], SAMEPERIODLASTYEAR ( FechasConDatos ) )
+Var Participacion pp = IF ( NOT ISBLANK ( [Participacion AA] ), ( [Participacion %] - [Participacion AA] ) * 100 )
+Crecimiento Pronostico % = IF ( NOT ISBLANK ( [Pronostico Ventas] ), [Factor Crecimiento] - 1 )
+Producto Seleccionado = SELECTEDVALUE ( DimProducto[Producto], "Varios productos" )
