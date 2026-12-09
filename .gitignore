@@ -1,0 +1,5 @@
+# Visual Studio / SSIS
+.vs/
+bin/
+obj/
+*.user
